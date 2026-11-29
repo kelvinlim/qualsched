@@ -13,25 +13,27 @@ QualSched is free and open source under the [MIT License](LICENSE).
 ## Interface
 
 The desktop app and QualSched Web share these screens. The pictures are the
-current UI, filled with an example study: account "Demo account", profile
-"Example EMA study", `@example.com` addresses, and 555 phone numbers.
+current UI with an example study and **Hide PHI** on. Participant names, phone
+numbers, email addresses, and the account and study names are masked. Each row
+is labeled with its external reference (`P-1001` and so on). Compliance counts
+stay visible.
 
 **Survey compliance.** On Acquisition, each block is one participant on one
 local day. The number in the block is completed surveys. The count beside the
 row is completed/expected for the days on screen (last 7 local days, Active
 only).
 
-![Acquisition heatmap for Example EMA study. Each row is an example participant. Monday–Sunday blocks show completed surveys, and the On screen column shows completed/expected, such as 26/26 and 4/26.](docs/images/acquisition.png)
+![Acquisition heatmap with Hide PHI on. Rows are labeled P-1001 through P-1004. Monday–Sunday blocks show completed surveys, and the On screen column shows completed/expected, such as 26/26 and 4/26.](docs/images/acquisition.png)
 
 **Contacts** is the mailing list: each participant's schedule fields, and a
-badge for whether they can be scheduled.
+badge for whether they can be scheduled. Phone and email are masked.
 
-![Contacts for Example EMA study, with example names, 555 phone numbers, example.com addresses, and ready or skipped badges.](docs/images/contacts.png)
+![Contacts with Hide PHI on. External references stand in for names, phone and email are masked, and ready or skipped badges remain.](docs/images/contacts.png)
 
 **Schedule** shows every invitation that would go out, with local time and UTC,
-before anything is sent.
+before anything is sent. The destination is masked.
 
-![Schedule preview: eight SMS invitations for an example participant, and one participant skipped because no time slots are set.](docs/images/schedule.png)
+![Schedule preview with Hide PHI on. Eight SMS invitations for P-1005, destinations masked, and P-1006 skipped because no time slots are set.](docs/images/schedule.png)
 
 ## Layout
 
