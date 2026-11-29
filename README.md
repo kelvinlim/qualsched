@@ -10,6 +10,31 @@ deploying the apps.
 
 QualSched is free and open source under the [MIT License](LICENSE).
 
+## Interface
+
+The desktop app and QualSched Web share these screens. The pictures are the
+current UI with an example study and **Hide PHI** on. Participant names, phone
+numbers, email addresses, and the account and study names are masked. Each row
+is labeled with its external reference (`P-1001` and so on). Compliance counts
+stay visible.
+
+**Survey compliance.** On Acquisition, each block is one participant on one
+local day. The number in the block is completed surveys. The count beside the
+row is completed/expected for the days on screen (last 7 local days, Active
+only).
+
+![Acquisition heatmap with Hide PHI on. Rows are labeled P-1001 through P-1004. Monday–Sunday blocks show completed surveys, and the On screen column shows completed/expected, such as 26/26 and 4/26.](docs/images/acquisition.png)
+
+**Contacts** is the mailing list: each participant's schedule fields, and a
+badge for whether they can be scheduled. Phone and email are masked.
+
+![Contacts with Hide PHI on. External references stand in for names, phone and email are masked, and ready or skipped badges remain.](docs/images/contacts.png)
+
+**Schedule** shows every invitation that would go out, with local time and UTC,
+before anything is sent. The destination is masked.
+
+![Schedule preview with Hide PHI on. Eight SMS invitations for P-1005, destinations masked, and P-1006 skipped because no time slots are set.](docs/images/schedule.png)
+
 ## Layout
 
 ```
