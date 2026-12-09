@@ -57,6 +57,22 @@ export function participantLabel(
   return ref || id || "(hidden)";
 }
 
+/**
+ * Subject code (external reference) drawn under a participant's name.
+ *
+ * Only when PHI is visible and a reference exists. When Hide PHI is on, the
+ * name column already shows this reference as its only line, so a second line
+ * would repeat it and must not appear.
+ */
+export function subjectCodeUnderName(
+  hidePhi: boolean,
+  extRef?: string | null,
+): string | null {
+  if (hidePhi) return null;
+  const ref = (extRef ?? "").trim();
+  return ref || null;
+}
+
 /** Masks a direct PHI string (phone, email, destination) while keeping blanks obvious. */
 export function maskPhiText(
   hidePhi: boolean,

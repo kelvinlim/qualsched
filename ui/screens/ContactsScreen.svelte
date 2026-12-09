@@ -3,7 +3,7 @@
 
   import * as api from "@qualsched/api";
   import { matchesQuery } from "../lib/filter";
-  import { maskPhiCell, participantLabel } from "../lib/phi";
+  import { maskPhiCell, participantLabel, subjectCodeUnderName } from "../lib/phi";
   import { app } from "../lib/state.svelte";
   import { errorMessage, type ContactView } from "../lib/types";
   import BusyMark from "../components/BusyMark.svelte";
@@ -34,6 +34,8 @@
     {
       key: "name",
       label: "Name",
+      // Sort key stays the primary line. The subject code is drawn under the
+      // name only while PHI is visible, and must not change this order.
       value: (c) => participantLabel(app.hidePhi, sortableName(c), c.extRef, c.contactId),
     },
     // Phone and email are shown side by side rather than picking one by ContactMethod:
@@ -418,8 +420,18 @@
                     <div class="hint">{contact.skipReason}</div>
                   {/if}
                 </td>
+              {:else if column.key === "name"}
+                {@const code = subjectCodeUnderName(app.hidePhi, contact.extRef)}
+                <td class:mono={app.hidePhi}>
+                  {#if code}
+                    <div>{column.value(contact) ?? "—"}</div>
+                    <div class="subject-code">{code}</div>
+                  {:else}
+                    {column.value(contact) ?? "—"}
+                  {/if}
+                </td>
               {:else}
-                <td class:mono={column.mono || (app.hidePhi && column.key === "name")}>
+                <td class:mono={column.mono}>
                   {column.value(contact) ?? "—"}
                 </td>
               {/if}
@@ -460,5 +472,15 @@
   tr.contact-row.editing,
   tr.contact-row.editing:hover {
     background: var(--accent-soft);
+  }
+
+  /* Subject code under the name. Hidden entirely while Hide PHI is on. */
+  .subject-code {
+    margin-top: 0.12rem;
+    color: var(--muted);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.25;
   }
 </style>
