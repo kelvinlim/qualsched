@@ -10,6 +10,7 @@ import {
   maskPhiText,
   participantLabel,
   readHidePhi,
+  subjectCodeUnderName,
   writeHidePhi,
 } from "./phi.ts";
 
@@ -74,6 +75,26 @@ assertEqual(
   participantLabel(true, "Ada Lovelace", "", ""),
   "(hidden)",
   "hidden never leaks realName when both extRef and id are absent",
+);
+
+// Subject code under the name, only while PHI is visible.
+assertEqual(
+  subjectCodeUnderName(false, "P-1001"),
+  "P-1001",
+  "visible name column shows the subject code underneath",
+);
+assertEqual(
+  subjectCodeUnderName(false, "  P-1001  "),
+  "P-1001",
+  "subject code is trimmed",
+);
+assertEqual(subjectCodeUnderName(false, ""), null, "blank subject code is omitted");
+assertEqual(subjectCodeUnderName(false, "   "), null, "whitespace subject code is omitted");
+assertEqual(subjectCodeUnderName(false, null), null, "missing subject code is omitted");
+assertEqual(
+  subjectCodeUnderName(true, "P-1001"),
+  null,
+  "hidden name column does not add a second line",
 );
 
 // Masking direct PHI values.
