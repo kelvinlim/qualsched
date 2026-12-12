@@ -2,6 +2,18 @@
 
 All notable changes to QualSched are documented in this file.
 
+## [0.2.9] - 2026-12-12
+
+### Fixed
+- An absurd `ExpireMinutes` value (e.g. a typo'd 999999999) no longer crashes the whole preview or raises a 500: it is now bounded at 366 days and the contact is skipped with a clear reason, matching the "one bad record never aborts the batch" contract. Import warns about the same out-of-range value up front.
+- Removing a participant now cancels pending invitations for **both** delivery methods, not just the one `ContactMethod` resolves to. A contact scheduled while email was their method and later switched to SMS (or the reverse) no longer leaves the other method's invitations booked while removal reports success.
+- Clearing a participant's email no longer fails the whole contact edit with an opaque Qualtrics error: an update that would leave no name, email, or phone is rejected up front with a clear message, and the stored record is untouched.
+- Email-only projects no longer get refused at execute for lacking an SMS message: message templates are now checked per item against the methods the plan actually uses, so an email-only plan previews and sends fine.
+- The preview/send UI no longer shows or sends a stale plan: a preview computed for one profile is discarded when the user switches profiles, and **Send** refuses a plan whose account/profile no longer matches. Slow loads and sends that land after a newer action are discarded instead of overwriting the newer state (contacts, distributions, accounts, projects, export, import wizard, and message previews included).
+- Error messages no longer echo raw Qualtrics response text, which could carry participant data; a non-JSON or unexpected error body now yields a status-only message.
+- **Hide PHI** now also masks account and study/profile names in the sidebars, export table, import wizard, and delete confirmations, per the toggle's own promise.
+- The web preview now shows the multi-administration warning (more than one slot per day) that the desktop has always shown.
+
 ## [0.2.8] - 2026-11-23
 
 ### Added

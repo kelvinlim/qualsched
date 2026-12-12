@@ -39,7 +39,7 @@ before anything is sent. The destination is masked.
 
 ```
 ui/                  shared Svelte screens, components, types, filter/sort/state/cache, app.css
-desktop/             Tauri desktop app (v0.2.8): App shell, lib/api.ts (invoke), src-tauri/
+desktop/             Tauri desktop app (v0.2.9): App shell, lib/api.ts (invoke), src-tauri/
 web/                 QualSched Web: FastAPI + MariaDB, frontend shell (login/legal), deploy/
 ```
 

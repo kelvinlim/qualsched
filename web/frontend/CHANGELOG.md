@@ -4,6 +4,21 @@ All notable changes to QualSched Web are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-12
+
+### Fixed
+- An absurd `ExpireMinutes` value (e.g. a typo'd 999999999) no longer raises an `OverflowError` 500: it is now bounded at 366 days and the contact is skipped with a clear reason. Import warns about the same out-of-range value up front.
+- The preview now includes the multi-administration warning (more than one slot per day) that the desktop has always shown; it previously hardcoded an empty warning list.
+- Removing a participant now cancels pending invitations for **both** delivery methods, not just the one `ContactMethod` resolves to. A contact scheduled while email was their method and later switched to SMS (or the reverse) no longer leaves the other method's invitations booked while removal reports success.
+- Clearing a participant's email no longer fails the whole contact edit with an opaque Qualtrics error: an update that would leave no name, email, or phone is rejected up front with a clear message, and no PUT goes out.
+- Email-only projects no longer get refused at execute for lacking an SMS message: message templates are now checked per item against the methods the plan actually uses, so an email-only plan previews and sends fine.
+- Execute no longer double-books: an item whose contact already has an unsent invitation for the survey fails with a clear reason instead of a second identical invitation. The existing-distribution listing is fetched once per method per run instead of once per item.
+- Error messages no longer echo raw Qualtrics response text, which could carry participant data; a non-JSON or unexpected error body now yields a status-only message.
+- The per-execute message cache is capped (16 distinct templates, oldest evicted first) so a long plan cycling many templates no longer pins unbounded message bodies in memory.
+- The bookkeeping-failure message now states the real consequence of a failed `SurveysScheduled` write: a re-run resends every invitation in the plan, including the ones already booked.
+- The preview/send UI no longer shows or sends a stale plan: a preview computed for one profile is discarded when the user switches profiles, and **Send** refuses a plan whose account/profile no longer matches. Slow loads and sends that land after a newer action are discarded instead of overwriting the newer state (contacts, distributions, accounts, projects, export, import wizard, and message previews included).
+- **Hide PHI** now also masks account and study/profile names in the sidebars, export table, import wizard, and delete confirmations, per the toggle's own promise.
+
 ## [0.2.8] - 2026-11-23
 
 ### Added
