@@ -9,6 +9,7 @@ from typing import Any
 import yaml
 
 from app.errors import app_error
+from app.eligibility import MAX_EXPIRE_MINUTES
 from app.schemas import (
     Account,
     EmailHeader,
@@ -135,6 +136,15 @@ def parse_config(yaml_text: str, source_name: str) -> ImportPreview:
         )
 
     embedded = root.get("embedded_data") if isinstance(root.get("embedded_data"), dict) else {}
+    expire_minutes = _int(embedded, "ExpireMinutes", minutes_expire)
+    # Same bound the scheduler enforces at schedule time. An out-of-range value
+    # imported silently would make every contact un-schedulable later; warn now so
+    # the user can fix the file before it becomes a wall of skips. Mirrors desktop.
+    if not (0 <= expire_minutes <= MAX_EXPIRE_MINUTES):
+        warnings.append(
+            f"ExpireMinutes {expire_minutes} is outside 0..={MAX_EXPIRE_MINUTES} and will "
+            "make every contact skip; fix it in the file or the profile before scheduling."
+        )
     defaults = EmbeddedDefaults(
         startDate=_str(embedded, "StartDate").strip("'"),
         surveysScheduled=_int(embedded, "SurveysScheduled", 0),
@@ -142,7 +152,7 @@ def parse_config(yaml_text: str, source_name: str) -> ImportPreview:
         contactMethod=_str(embedded, "ContactMethod", "sms") or "sms",
         deleteUnsent=_int(embedded, "DeleteUnsent", 0),
         numDays=_int(embedded, "NumDays", 0),
-        expireMinutes=_int(embedded, "ExpireMinutes", minutes_expire),
+        expireMinutes=expire_minutes,
         logData=_str(embedded, "LogData", "[]") or "[]",
         timeZone=_str(embedded, "TimeZone", timezone) or timezone,
     )

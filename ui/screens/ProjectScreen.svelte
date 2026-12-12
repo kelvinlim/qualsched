@@ -25,6 +25,7 @@
   let confirmDelete = $state(false);
   let confirmForgetCopies = $state(false);
   let messagePreview = $state("");
+  let previewOp = $state(0);
 
   $effect(() => {
     const account = app.account;
@@ -36,6 +37,8 @@
     error = "";
     notice = "";
     messagePreview = "";
+    // Invalidate any in-flight message preview: it belongs to the old profile.
+    previewOp += 1;
   });
 
   /**
@@ -75,20 +78,23 @@
 
   async function forgetCopies() {
     if (!draft || !app.account) return;
-    busyOp += 1;
+    const op = ++busyOp;
     busy = true;
     error = "";
     notice = "";
     try {
       const accountId = app.account.id;
       const projectId = draft.id;
-      app.apply(await api.forgetSurveyCopies(accountId, projectId));
+      const next = await api.forgetSurveyCopies(accountId, projectId);
+      if (op !== busyOp) return;
+      app.apply(next);
       app.select(accountId, projectId);
       notice = "Forgot the leftover copies.";
     } catch (e) {
+      if (op !== busyOp) return;
       error = errorMessage(e);
     } finally {
-      busy = false;
+      if (op === busyOp) busy = false;
     }
   }
 
@@ -102,33 +108,39 @@
 
   async function save() {
     if (!draft || !app.account) return;
-    busyOp += 1;
+    const op = ++busyOp;
     busy = true;
     error = "";
     notice = "";
     try {
       const accountId = app.account.id;
       const projectId = draft.id;
-      app.apply(await api.saveProject(accountId, $state.snapshot(draft)));
+      const next = await api.saveProject(accountId, $state.snapshot(draft));
+      if (op !== busyOp) return;
+      app.apply(next);
       app.select(accountId, projectId);
       notice = "Saved.";
     } catch (e) {
+      if (op !== busyOp) return;
       error = errorMessage(e);
     } finally {
-      busy = false;
+      if (op === busyOp) busy = false;
     }
   }
 
   async function removeProject() {
     if (!draft || !app.account) return;
-    busyOp += 1;
+    const op = ++busyOp;
     busy = true;
     try {
-      app.apply(await api.deleteProject(app.account.id, draft.id));
+      const next = await api.deleteProject(app.account.id, draft.id);
+      if (op !== busyOp) return;
+      app.apply(next);
     } catch (e) {
+      if (op !== busyOp) return;
       error = errorMessage(e);
     } finally {
-      busy = false;
+      if (op === busyOp) busy = false;
     }
   }
 
@@ -167,15 +179,21 @@
 
   async function previewMessage(messageId: string, method: Method) {
     if (!app.account || !draft || !messageId) return;
+    const op = ++previewOp;
     error = "";
     try {
       const libraryId = effectiveMessageLibrary(app.account, draft, method);
-      messagePreview = await api.getMessageText(
+      const text = await api.getMessageText(
         app.account.id,
         messageId,
         libraryId || undefined,
       );
+      // A second preview clicked while this one was in flight: only the newest
+      // message's text may land, or a slow fetch overwrites the newer preview.
+      if (op !== previewOp) return;
+      messagePreview = text;
     } catch (e) {
+      if (op !== previewOp) return;
       error = errorMessage(e);
     }
   }

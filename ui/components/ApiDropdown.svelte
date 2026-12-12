@@ -34,16 +34,21 @@
   let loaded = $state(false);
 
   async function load(force = false) {
-    loadOp += 1;
+    const op = ++loadOp;
     loading = true;
     error = "";
     try {
-      options = sortQualtricsOptions(await loader());
+      const next = await loader();
+      // A refresh started after this one has already landed; applying ours now
+      // would overwrite the newer list with a stale one.
+      if (op !== loadOp) return;
+      options = sortQualtricsOptions(next);
       loaded = true;
     } catch (e) {
+      if (op !== loadOp) return;
       error = errorMessage(e);
     } finally {
-      loading = false;
+      if (op === loadOp) loading = false;
     }
   }
 

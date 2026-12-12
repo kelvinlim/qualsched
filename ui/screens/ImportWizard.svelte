@@ -27,8 +27,12 @@
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
-    yamlName = file.name;
-    yamlText = await readFile(file);
+    const name = file.name;
+    const text = await readFile(file);
+    // The file read can outlive a second selection; only the newest file's text
+    // may land, or a slow read overwrites the newer one.
+    if (yamlName !== name) return;
+    yamlText = text;
     preview = null;
     doneMessage = "";
   }
@@ -37,32 +41,37 @@
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
-    tokenName = file.name;
-    tokenText = await readFile(file);
+    const name = file.name;
+    const text = await readFile(file);
+    if (tokenName !== name) return;
+    tokenText = text;
     preview = null;
   }
 
   async function loadPreview() {
     if (!yamlText) return;
-    busyOp += 1;
+    const op = ++busyOp;
     busy = true;
     error = "";
     try {
-      preview = await api.previewLegacyImport(yamlText, tokenText || undefined, yamlName);
+      const next = await api.previewLegacyImport(yamlText, tokenText || undefined, yamlName);
+      if (op !== busyOp) return;
+      preview = next;
       const selected = app.selectedAccountId;
       targetAccountId =
         selected && app.config.accounts.some((a) => a.id === selected) ? selected : "";
     } catch (e) {
+      if (op !== busyOp) return;
       error = errorMessage(e);
       preview = null;
     } finally {
-      busy = false;
+      if (op === busyOp) busy = false;
     }
   }
 
   async function confirm() {
     if (!preview) return;
-    busyOp += 1;
+    const op = ++busyOp;
     busy = true;
     error = "";
     try {
@@ -110,9 +119,10 @@
       tokenInput = "";
       targetAccountId = "";
     } catch (e) {
+      if (op !== busyOp) return;
       error = errorMessage(e);
     } finally {
-      busy = false;
+      if (op === busyOp) busy = false;
     }
   }
 

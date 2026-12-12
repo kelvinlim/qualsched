@@ -84,6 +84,7 @@
       return;
     }
     sendOp += 1;
+    const op = sendOp;
     sending = true;
     error = "";
     report = null;
@@ -92,20 +93,25 @@
       progress = { done: p.done, total: p.total };
     });
     try {
-      report = await api.executeSchedule(
+      const next = await api.executeSchedule(
         app.account.id,
         app.project.id,
         $state.snapshot(preview),
       );
+      // A newer send or a profile switch happened while this one was in flight;
+      // its report belongs to a run the user can no longer see.
+      if (op !== sendOp) return;
+      report = next;
       // The plan is spent: SurveysScheduled now blocks these contacts.
       preview = null;
       previewAccountId = null;
       previewProjectId = null;
     } catch (e) {
+      if (op !== sendOp) return;
       error = errorMessage(e);
     } finally {
       unlisten();
-      sending = false;
+      if (op === sendOp) sending = false;
     }
   }
 

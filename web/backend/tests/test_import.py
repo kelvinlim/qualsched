@@ -38,6 +38,22 @@ def test_parse_and_export_roundtrip_has_no_token():
     preview = parse_config(YAML, "config_qualtrics_sleep.yaml")
     assert preview.account.dataCenter == "yul1"
     assert preview.project.name == "Sleep"
+
+
+def test_import_warns_on_out_of_range_expire_minutes():
+    # An absurd ExpireMinutes imported silently would make every contact skip at
+    # schedule time; the import must warn instead (mirrors the desktop bound).
+    preview = parse_config(YAML.replace("ExpireMinutes: 60", "ExpireMinutes: 999999999"), "c.yaml")
+    assert any(
+        "ExpireMinutes 999999999 is outside 0..=" in w for w in preview.warnings
+    ), preview.warnings
+    # The value is still imported (fixing it is the user's call), not rejected.
+    assert preview.project.embeddedDefaults.expireMinutes == 999999999
+
+
+def test_import_no_warning_for_in_range_expire_minutes():
+    preview = parse_config(YAML, "c.yaml")
+    assert not any("ExpireMinutes" in w for w in preview.warnings)
     assert preview.tokenFound is False
 
     out = build_legacy_yaml(preview.account, preview.project)

@@ -327,4 +327,45 @@ mod tests {
         assert_eq!(saved.message_library_id, "");
         assert_eq!(saved.message_email_library_id, "");
     }
+
+    // An absurd ExpireMinutes imported silently would make every contact skip at
+    // schedule time; the import must warn instead (mirrors the scheduler bound).
+    #[test]
+    fn import_warns_on_out_of_range_expire_minutes() {
+        let yaml = r#"
+account:
+  DATA_CENTER: yul1
+project:
+  NAME: Sleep
+  SURVEY_ID: SV_1
+embedded_data:
+  ExpireMinutes: 999999999
+"#;
+        let imported = crate::import::parse_config(yaml, "c.yaml").unwrap();
+        assert!(
+            imported
+                .warnings
+                .iter()
+                .any(|w| w.contains("ExpireMinutes 999999999 is outside 0..=")),
+            "{:?}",
+            imported.warnings
+        );
+        // The value is still imported (fixing it is the user's call), not rejected.
+        assert_eq!(imported.project.embedded_defaults.expire_minutes, 999999999);
+    }
+
+    #[test]
+    fn import_does_not_warn_for_in_range_expire_minutes() {
+        let yaml = r#"
+account:
+  DATA_CENTER: yul1
+project:
+  NAME: Sleep
+  SURVEY_ID: SV_1
+embedded_data:
+  ExpireMinutes: 60
+"#;
+        let imported = crate::import::parse_config(yaml, "c.yaml").unwrap();
+        assert!(!imported.warnings.iter().any(|w| w.contains("ExpireMinutes")));
+    }
 }

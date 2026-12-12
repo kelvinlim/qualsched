@@ -70,7 +70,7 @@
 
   async function remove() {
     if (!app.account || !app.project || selectedRows.length === 0) return;
-    deleteOp += 1;
+    const op = ++deleteOp;
     deleting = true;
     error = "";
     notice = "";
@@ -86,16 +86,18 @@
         method,
         targets,
       );
+      if (op !== deleteOp) return;
       notice =
         report.failed.length === 0
           ? `Cancelled ${report.deleted} invitation(s).`
           : `Cancelled ${report.deleted}; ${report.failed.length} could not be cancelled (${report.failed[0].error}).`;
       await load();
     } catch (e) {
+      if (op !== deleteOp) return;
       error = errorMessage(e);
     } finally {
       unlisten();
-      deleting = false;
+      if (op === deleteOp) deleting = false;
     }
   }
 

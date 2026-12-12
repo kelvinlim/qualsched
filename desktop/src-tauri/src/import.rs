@@ -334,6 +334,16 @@ fn parse_embedded(
         d.num_days = v;
     }
     if let Some(v) = int_at(section, "ExpireMinutes") {
+        // Same bound the scheduler enforces at schedule time. An out-of-range value
+        // imported silently would make every contact un-schedulable later; warn now
+        // so the user can fix the file before it becomes a wall of skips.
+        if !(0..=crate::scheduler::MAX_EXPIRE_MINUTES).contains(&v) {
+            warnings.push(format!(
+                "ExpireMinutes {v} is outside 0..={} and will make every contact skip; \
+                 fix it in the file or the profile before scheduling.",
+                crate::scheduler::MAX_EXPIRE_MINUTES
+            ));
+        }
         d.expire_minutes = v;
     }
     if let Some(v) = node.get("LogData") {

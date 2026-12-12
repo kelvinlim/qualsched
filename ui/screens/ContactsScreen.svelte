@@ -68,6 +68,7 @@
   let error = $state("");
   let notice = $state("");
   let busy = $state(false);
+  let busyOp = $state(0);
   let loading = $state(false);
   let loadOp = $state(0);
   let pendingRemoval = $state<ContactView | null>(null);
@@ -146,6 +147,7 @@
 
   async function save(core: Record<string, string>, embedded: Record<string, string>) {
     if (!app.account || !app.project || editor === null) return;
+    const op = ++busyOp;
     busy = true;
     error = "";
     notice = "";
@@ -157,6 +159,7 @@
           core,
           embedded,
         );
+        if (op !== busyOp) return;
         contacts = [...contacts, created];
         // Otherwise the notice announces a row the search is hiding.
         query = "";
@@ -169,6 +172,7 @@
           core,
           embedded,
         );
+        if (op !== busyOp) return;
         contacts = contacts.map((c) =>
           c.contactId === updated.contactId ? updated : c,
         );
@@ -176,9 +180,10 @@
       }
       editor = null;
     } catch (e) {
+      if (op !== busyOp) return;
       error = errorMessage(e);
     } finally {
-      busy = false;
+      if (op === busyOp) busy = false;
     }
   }
 
@@ -208,6 +213,7 @@
   async function remove() {
     if (!app.account || !app.project || !pendingRemoval) return;
     const target = pendingRemoval;
+    const op = ++busyOp;
     busy = true;
     error = "";
     notice = "";
@@ -217,6 +223,7 @@
         app.project.id,
         target.contactId,
       );
+      if (op !== busyOp) return;
       contacts = contacts.filter((c) => c.contactId !== target.contactId);
       const next = new Set(selected);
       next.delete(target.contactId);
@@ -233,15 +240,17 @@
           ? `Removed ${removedLabel} and cancelled ${result.cancelled} pending invitation(s).`
           : `Removed ${removedLabel} from the mailing list.`;
     } catch (e) {
+      if (op !== busyOp) return;
       error = errorMessage(e);
     } finally {
-      busy = false;
+      if (op === busyOp) busy = false;
       pendingRemoval = null;
     }
   }
 
   async function applyDefaults() {
     if (!app.account || !app.project || selectedVisible.length === 0) return;
+    const op = ++busyOp;
     busy = true;
     error = "";
     notice = "";
@@ -252,6 +261,7 @@
         app.project.id,
         applied,
       );
+      if (op !== busyOp) return;
       const byId = new Map(updated.map((c) => [c.contactId, c]));
       contacts = contacts.map((c) => byId.get(c.contactId) ?? c);
       notice = `Filled in missing values for ${updated.length} participant(s).`;
@@ -260,9 +270,10 @@
       for (const id of applied) next.delete(id);
       selected = next;
     } catch (e) {
+      if (op !== busyOp) return;
       error = errorMessage(e);
     } finally {
-      busy = false;
+      if (op === busyOp) busy = false;
     }
   }
 

@@ -28,15 +28,17 @@
     error = "";
     savedName = "";
     const filename = suggestedName();
-    busyOp += 1;
+    const op = ++busyOp;
     busy = true;
     try {
       await api.exportProjectConfig(app.account.id, app.project.id, filename);
+      if (op !== busyOp) return;
       savedName = filename;
     } catch (e) {
+      if (op !== busyOp) return;
       error = errorMessage(e);
     } finally {
-      busy = false;
+      if (op === busyOp) busy = false;
     }
   }
 

@@ -42,67 +42,82 @@
 
   async function save() {
     if (!draft) return;
-    busyOp += 1;
+    const op = ++busyOp;
     busy = true;
     error = "";
     notice = "";
     try {
       const id = draft.id;
-      app.apply(await api.saveAccount($state.snapshot(draft)));
+      const saved = await api.saveAccount($state.snapshot(draft));
+      if (op !== busyOp) return;
+      app.apply(saved);
       if (tokenInput.trim()) {
         await api.setAccountToken(id, tokenInput.trim());
+        if (op !== busyOp) return;
         tokenInput = "";
         tokenStored = true;
       }
       cache.invalidateAccount(id);
       notice = "Saved.";
     } catch (e) {
+      if (op !== busyOp) return;
       error = errorMessage(e);
     } finally {
-      busy = false;
+      if (op === busyOp) busy = false;
     }
   }
 
   async function test() {
     if (!draft) return;
-    busyOp += 1;
+    const op = ++busyOp;
     busy = true;
     error = "";
     notice = "";
     try {
       const result = await api.testAccount(draft.id);
+      if (op !== busyOp) return;
       notice = result.message;
     } catch (e) {
+      if (op !== busyOp) return;
       error = errorMessage(e);
     } finally {
-      busy = false;
+      if (op === busyOp) busy = false;
     }
   }
 
   async function removeAccount() {
     if (!draft) return;
-    busyOp += 1;
+    const op = ++busyOp;
     busy = true;
     error = "";
     try {
-      app.apply(await api.deleteAccount(draft.id));
+      const next = await api.deleteAccount(draft.id);
+      if (op !== busyOp) return;
+      app.apply(next);
       cache.invalidateAccount(draft.id);
       app.select(app.config.accounts[0]?.id ?? null);
     } catch (e) {
+      if (op !== busyOp) return;
       error = errorMessage(e);
     } finally {
-      busy = false;
+      if (op === busyOp) busy = false;
     }
   }
 
   async function forgetToken() {
     if (!draft) return;
+    const op = ++busyOp;
+    busy = true;
     try {
       await api.clearAccountToken(draft.id);
+      if (op !== busyOp) return;
       tokenStored = false;
       notice = api.platformCopy.tokenRemoved;
     } catch (e) {
+      if (op !== busyOp) return;
       error = errorMessage(e);
+    } finally {
+      if (op === busyOp) busy = false;
     }
   }
 </script>
