@@ -25,7 +25,18 @@ class ScheduleFake(FakeQualtrics):
             "MS_email": "Please complete your survey",
         }
         self.distributions: list[tuple[str, dict]] = []
+        # Pre-existing distributions the fake serves on list paths, so the
+        # already-booked guard can be exercised.
+        self.existing: list[dict] = []
         self.fail_put = False
+
+    def get_elements(self, path: str):
+        # The base fake returns mailing-list contacts for every path; the
+        # distributions list needs its own elements.
+        if path.startswith("distributions"):
+            self.calls.append(("get_elements", path))
+            return list(self.existing)
+        return super().get_elements(path)
 
     def get(self, path: str):
         self.calls.append(("get", path))
@@ -35,6 +46,8 @@ class ScheduleFake(FakeQualtrics):
             if text is None:
                 raise QualtricsError(404, "NotFound", f"message {message_id} missing")
             return {"result": {"messages": {"en": text}}}
+        if path.startswith("distributions"):
+            return {"result": {"elements": self.existing, "nextPage": None}}
         if "/mailinglists/" not in path and "/contacts/" in path:
             cid = path.rsplit("/", 1)[-1]
             raw = self.contacts.get(cid) or {}
@@ -341,6 +354,60 @@ def test_execute_creates_one_distribution_per_item_and_updates_surveys_scheduled
     assert put[2]["embeddedData"]["SurveysScheduled"] == "14"
     log = put[2]["embeddedData"]["LogData"]
     assert '"action":"send"' in log.replace(" ", "") or '"action": "send"' in log
+
+
+def test_execute_skips_contact_with_existing_unsent_invitation(ctx, monkeypatch):
+    # The already-booked guard: a distribution that already exists for this contact
+    # (earlier run, half-finished send, concurrent execute) must not be double-booked.
+    http, _, _ = ctx
+    _ready_account(http)
+    fake = ScheduleFake()
+    fake.add(_eligible_raw())
+    fake.existing.append(
+        {
+            "id": "EMD_old",
+            "sendDate": "2026-09-02 08:00",  # far future => unsent
+            "recipients": {"contactId": "CGC_secret"},
+        }
+    )
+    _install(monkeypatch, fake)
+
+    plan = http.post(PREVIEW).json()
+    assert plan["items"], "preview should still produce the plan"
+    sent = http.post(EXECUTE, json=plan)
+    assert sent.status_code == 200, sent.text
+    report = sent.json()
+    assert report["scheduled"] == 0
+    assert len(report["failed"]) == len(plan["items"])
+    assert all(
+        "already has an unsent invitation" in f["error"] for f in report["failed"]
+    )
+    # Nothing was POSTed and no SurveysScheduled write happened.
+    assert [c for c in fake.calls if c[0] == "post"] == []
+    assert [c for c in fake.calls if c[0] == "put"] == []
+
+
+def test_execute_allows_contact_when_existing_invitation_is_already_sent(ctx, monkeypatch):
+    # A past sendDate means the invitation already fired; it is not "unsent" and
+    # must not block a new schedule.
+    http, _, _ = ctx
+    _ready_account(http)
+    fake = ScheduleFake()
+    fake.add(_eligible_raw())
+    fake.existing.append(
+        {
+            "id": "EMD_done",
+            "sendDate": "2020-01-01 08:00",  # long past => sent
+            "recipients": {"contactId": "CGC_secret"},
+        }
+    )
+    _install(monkeypatch, fake)
+
+    plan = http.post(PREVIEW).json()
+    sent = http.post(EXECUTE, json=plan)
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["scheduled"] == len(plan["items"])
+    assert sent.json()["failed"] == []
 
 
 def test_execute_email_uses_message_id_email_and_header(ctx, monkeypatch):

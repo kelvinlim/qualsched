@@ -92,10 +92,11 @@ impl QualtricsClient {
 
         // Qualtrics returns its own error envelope with a 200-shaped body on some paths,
         // so parse first and check `meta` rather than trusting the HTTP status alone.
+        // A non-JSON body is never echoed: it can carry participant data, and this
+        // text reaches the UI through the error message.
         let body: Value = serde_json::from_str(&text).map_err(|_| {
             AppError::Api(format!(
-                "HTTP {status}: response was not JSON: {}",
-                truncate(&text, 300)
+                "Qualtrics returned a non-JSON response (HTTP {status})."
             ))
         })?;
 
@@ -122,11 +123,7 @@ impl QualtricsClient {
             ));
         }
 
-        let msg = body
-            .pointer("/meta/error/errorMessage")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .unwrap_or_else(|| truncate(&text, 300));
+        let msg = error_message(&body, status.as_u16());
 
         if status.as_u16() == 404 {
             return Err(AppError::NotFound(msg));
@@ -485,6 +482,18 @@ pub fn machine_code(value: &str) -> Option<String> {
     }
 }
 
+/// The user-facing message for an error response body. Qualtrics' own error
+/// sentence is safe (it describes the request, not response data). A meta-less
+/// error body must NOT fall back to the raw text — that can carry participant
+/// data and reaches the UI through the error message. Pure so the no-leak
+/// behavior is unit-tested without a live client.
+pub fn error_message(body: &Value, status: u16) -> String {
+    body.pointer("/meta/error/errorMessage")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("Qualtrics returned an error (HTTP {status})."))
+}
+
 #[allow(dead_code)]
 #[derive(Debug)]
 pub struct RemoteReject {
@@ -492,14 +501,6 @@ pub struct RemoteReject {
     pub code: Option<String>,
     /// Validated datacenter host from a GRP_1 sentence. Not part of the user message.
     pub host: Option<String>,
-}
-
-fn truncate(s: &str, n: usize) -> String {
-    if s.len() <= n {
-        s.to_string()
-    } else {
-        format!("{}…", &s[..n])
-    }
 }
 
 #[cfg(test)]
@@ -551,6 +552,25 @@ mod tests {
     #[test]
     fn export_download_keeps_the_long_desktop_timeout() {
         assert_eq!(EXPORT_DOWNLOAD_TIMEOUT, Duration::from_secs(300));
+    }
+
+    #[test]
+    fn error_message_never_falls_back_to_the_raw_body() {
+        // A meta-less error body can carry participant data; the raw text must not
+        // reach the UI.
+        let leaky = json!({"unexpected": true, "email": "leak@example.com"});
+        let msg = error_message(&leaky, 500);
+        assert_eq!(msg, "Qualtrics returned an error (HTTP 500).");
+        assert!(!msg.contains("leak@example.com"));
+
+        // Qualtrics' own sentence is kept when present.
+        let proper = json!({
+            "meta": {"error": {"errorCode": "EE_1", "errorMessage": "The survey does not exist"}}
+        });
+        assert_eq!(
+            error_message(&proper, 400),
+            "The survey does not exist"
+        );
     }
 
     // A second Content-Type header made Qualtrics reject every write.

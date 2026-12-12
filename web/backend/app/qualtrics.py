@@ -151,8 +151,10 @@ class QualtricsClient:
         try:
             body = resp.json()
         except ValueError as exc:
+            # Never echo the raw body: an error response can carry participant data,
+            # and this text reaches the browser through the HTTP error detail.
             raise QualtricsError(
-                502, "Api", f"HTTP {status}: response was not JSON: {text[:300]}"
+                502, "Api", f"Qualtrics returned a non-JSON response (HTTP {status})."
             ) from exc
 
         http_status = ""
@@ -176,8 +178,13 @@ class QualtricsClient:
         # GRP_1's sentence names a datacenter. Keep the host for one retry, not the sentence.
         if code == "GRP_1":
             message = "Qualtrics refused the response export for this data center."
+        elif msg:
+            # Qualtrics' own error sentence. Safe: it describes the request, not
+            # response data. A meta-less error body must NOT fall back to the raw
+            # text — that can carry participant data and reaches the browser.
+            message = msg
         else:
-            message = msg or text[:300]
+            message = f"Qualtrics returned an error (HTTP {status})."
         if status == 404:
             raise QualtricsError(404, "NotFound", message, code=code)
         raise QualtricsError(

@@ -284,12 +284,6 @@ def delete_selected(
     return DeleteReport(deleted=deleted, failed=failed)
 
 
-def contact_method_of(contact: dict[str, Any]) -> Method:
-    """Desktop cancel-pending: email only when ContactMethod is email; otherwise SMS."""
-    embedded = contacts_svc.embedded_of(contact)
-    return "email" if embedded.get("ContactMethod", "").strip().lower() == "email" else "sms"
-
-
 def cancel_pending_for_contact(
     client: QualtricsClient,
     account: QualtricsAccount,
@@ -298,22 +292,30 @@ def cancel_pending_for_contact(
     *,
     now: datetime | None = None,
 ) -> DeleteReport:
+    """Cancel every not-yet-sent invitation booked for one contact.
+
+    Both delivery methods are searched, not just the one the contact's
+    ``ContactMethod`` resolves to: a contact scheduled while email was their
+    method and later switched to SMS (or the reverse) would otherwise leave the
+    other method's invitations booked while removal reported success — the exact
+    orphaned-invitation case this must prevent. Mirrors the desktop fix.
+    """
     now = now or utcnow()
-    method = contact_method_of(contact)
     lookup_id = contacts_svc.resolve_contact_lookup_id(
         client, effective_directory(account, profile), profile.mailing_list_id, contact
     )
-    rows = list_raw_rows(client, profile, method, now)
-    targets = [row for row in rows if row.contactLookupId == lookup_id and row.unsent]
     deleted = 0
     failed: list[DeleteFailure] = []
-    for row in targets:
-        try:
-            delete_distribution(client, row.surveyId, method, row.id)
-            deleted += 1
-        except QualtricsError as exc:
-            failed.append(DeleteFailure(id=row.id, error=exc.message))
-        _pace()
+    for method in ("email", "sms"):
+        rows = list_raw_rows(client, profile, method, now)
+        targets = [row for row in rows if row.contactLookupId == lookup_id and row.unsent]
+        for row in targets:
+            try:
+                delete_distribution(client, row.surveyId, method, row.id)
+                deleted += 1
+            except QualtricsError as exc:
+                failed.append(DeleteFailure(id=row.id, error=exc.message))
+            _pace()
     return DeleteReport(deleted=deleted, failed=failed)
 
 

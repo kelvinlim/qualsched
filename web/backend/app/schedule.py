@@ -14,6 +14,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from app import contacts as contacts_svc
+from app import distributions as distributions_svc
 from app.accounts import effective_directory, effective_library
 from app.eligibility import EligibilityDefaults, contact_eligibility
 from app.errors import app_error
@@ -313,6 +314,12 @@ def _exc_message(exc: Exception) -> tuple[str, bool]:
     return str(exc), False
 
 
+# Cap on distinct (library, message) pairs kept in memory per execute; message
+# bodies are large (SMS + email templates) and a plan can cycle through many
+# templates across a long study window.
+_MESSAGE_CACHE_MAX = 16
+
+
 def execute(
     client: QualtricsClient,
     account: QualtricsAccount,
@@ -334,8 +341,23 @@ def execute(
     failed: list[ItemFailure] = []
     bookkeeping_failures: list[ItemFailure] = []
     lookup_cache: dict[str, str] = {}
+    # Fetch each unique message once per execute, not once per item. Capped: a long
+    # multi-slot plan can carry many distinct (library, message) pairs, and caching
+    # them all would pin arbitrarily large message bodies in memory. Oldest first out.
     message_cache: dict[tuple[str, str], str] = {}
+    message_cache_order: list[tuple[str, str]] = []
     sent_per_contact: dict[str, int] = {}
+    # The existing-distribution listing depends only on (method, now) — not on the
+    # item. Listed once per method instead of per item; `now` is fixed for the run,
+    # so an item's "already booked" verdict cannot change mid-run.
+    dist_cache: dict[str, list] = {}
+
+    def dist_rows(method: str) -> list:
+        if method not in dist_cache:
+            dist_cache[method] = distributions_svc.list_raw_rows(
+                client, profile, method, now
+            )
+        return dist_cache[method]
 
     def fail(item: PlanItem, error: str, retryable: bool) -> None:
         failed.append(
@@ -389,6 +411,27 @@ def execute(
             fail(item, message, retryable)
             continue
 
+        # Already-booked guard: the distribution may exist from an earlier run, a
+        # half-finished send, or a concurrent execution. Qualtrics happily accepts a
+        # second identical invitation, so without this check a re-run double-books
+        # every contact whose SurveysScheduled write never landed. Mirrors desktop.
+        try:
+            if any(
+                row.contactLookupId == lookup_id and row.unsent
+                for row in dist_rows(item.method)
+            ):
+                fail(
+                    item,
+                    "this participant already has an unsent invitation for this "
+                    "survey; cancel it on the Distributions screen first",
+                    False,
+                )
+                continue
+        except (QualtricsError, HTTPException) as exc:
+            message, retryable = _exc_message(exc)
+            fail(item, message, retryable)
+            continue
+
         if item.method == "sms":
             message_id = profile.message_id
         else:
@@ -408,6 +451,10 @@ def execute(
                 body = message_cache[cache_key]
             else:
                 body = get_message_text(client, library_id, message_id)
+                message_cache_order.append(cache_key)
+                if len(message_cache_order) > _MESSAGE_CACHE_MAX:
+                    evicted = message_cache_order.pop(0)
+                    message_cache.pop(evicted, None)
                 message_cache[cache_key] = body
         except (QualtricsError, HTTPException) as exc:
             message, retryable = _exc_message(exc)
@@ -481,8 +528,10 @@ def execute(
                     sendLocal="",
                     error=(
                         f"{count} invitations were scheduled but SurveysScheduled could "
-                        f"not be updated ({message}). Set it to {count} manually, or a "
-                        "re-run will schedule this contact again."
+                        f"not be updated ({message}). Set it to {count} manually. A "
+                        "re-run will schedule this contact again — and resend every "
+                        f"invitation in the plan, including the {count} that were already "
+                        "booked."
                     ),
                     retryable=True,
                 )

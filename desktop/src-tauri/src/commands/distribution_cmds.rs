@@ -176,23 +176,17 @@ pub async fn delete_distributions(
 ///
 /// Shared by the "cancel unsent" action and by contact removal, which must not leave
 /// invitations booked for someone who is no longer in the study.
+///
+/// Both delivery methods are searched, not just the one [`crate::scheduler::delivery_method`]
+/// resolves: a contact scheduled while email was their method and later switched to SMS
+/// (or the reverse) would otherwise leave the other method's invitations booked while
+/// removal reported success — the exact orphaned-invitation case this must prevent.
 pub async fn cancel_pending_for_contact(
     client: &QualtricsClient,
     project: &Project,
     directory_id: &str,
     contact: &RawContact,
 ) -> AppResult<DeleteReport> {
-    let embedded = contact.embedded();
-    let method = if embedded
-        .get("ContactMethod")
-        .map(|m| m.eq_ignore_ascii_case("email"))
-        .unwrap_or(false)
-    {
-        Method::Email
-    } else {
-        Method::Sms
-    };
-
     let lookup_id = contacts::resolve_contact_lookup_id(
         client,
         directory_id,
@@ -202,23 +196,26 @@ pub async fn cancel_pending_for_contact(
     .await?;
 
     let now = Utc::now();
-    let rows = distributions::list_distributions(client, project, method, now).await?;
-    let targets: Vec<&DistributionRow> = rows
-        .iter()
-        .filter(|r| r.contact_lookup_id == lookup_id && r.unsent)
-        .collect();
-
     let mut deleted = 0usize;
     let mut failed = Vec::new();
-    for row in targets {
-        match distributions::delete_distribution(client, &row.survey_id, method, &row.id).await {
-            Ok(()) => deleted += 1,
-            Err(e) => failed.push(DeleteFailure {
-                id: row.id.clone(),
-                error: e.to_string(),
-            }),
+    for method in [Method::Email, Method::Sms] {
+        let rows = distributions::list_distributions(client, project, method, now).await?;
+        let targets: Vec<&DistributionRow> = rows
+            .iter()
+            .filter(|r| r.contact_lookup_id == lookup_id && r.unsent)
+            .collect();
+
+        for row in targets {
+            match distributions::delete_distribution(client, &row.survey_id, method, &row.id).await
+            {
+                Ok(()) => deleted += 1,
+                Err(e) => failed.push(DeleteFailure {
+                    id: row.id.clone(),
+                    error: e.to_string(),
+                }),
+            }
+            tokio::time::sleep(WRITE_PACING).await;
         }
-        tokio::time::sleep(WRITE_PACING).await;
     }
 
     Ok(DeleteReport { deleted, failed })

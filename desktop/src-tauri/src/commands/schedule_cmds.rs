@@ -14,7 +14,7 @@ use crate::qualtrics::{
     contacts,
     distributions::{self, SendRequest},
     messages,
-    models::RawContact,
+    models::{DistributionRow, RawContact},
     QualtricsClient,
 };
 use crate::scheduler::{
@@ -238,6 +238,12 @@ pub async fn execute_schedule(
         .filter_map(|c| c.id().map(|id| (id, c)))
         .collect();
 
+    // The existing-distribution listing depends only on (method, now) — not on the
+    // item. Listing once per method instead of per item keeps a long plan from
+    // re-fetching the whole table hundreds of times. `now` is fixed for the run,
+    // so an item's "already booked" verdict cannot change mid-run.
+    let mut dist_cache: HashMap<crate::qualtrics::models::Method, Vec<DistributionRow>> = HashMap::new();
+
     let total = plan.items.len();
     let mut done = 0usize;
     let mut failed: Vec<ItemFailure> = Vec::new();
@@ -261,6 +267,39 @@ pub async fn execute_schedule(
             error,
             retryable,
         };
+
+        // Lazily list the existing distributions for this item's method; the result
+        // is cached for the rest of the run. `item.method` is the scheduler's Method;
+        // the distributions layer speaks the models one — same shape, converted here.
+        let dist_method = match item.method {
+            Method::Sms => crate::qualtrics::models::Method::Sms,
+            Method::Email => crate::qualtrics::models::Method::Email,
+        };
+        macro_rules! dist_rows {
+            () => {
+                match dist_cache.get(&dist_method) {
+                    Some(rows) => rows.clone(),
+                    None => match distributions::list_distributions(
+                        &client,
+                        &project,
+                        dist_method,
+                        now,
+                    )
+                    .await
+                    {
+                        Ok(rows) => {
+                            dist_cache.insert(dist_method, rows.clone());
+                            rows
+                        }
+                        Err(e) => {
+                            failed.push(fail(e.to_string(), e.retryable()));
+                            emit(&window, done, total, &item.contact_name, false);
+                            continue;
+                        }
+                    },
+                }
+            };
+        }
 
         // The preview may have been sitting on screen a while.
         if item.send_utc <= now {
@@ -314,6 +353,24 @@ pub async fn execute_schedule(
                 continue;
             }
         };
+
+        // Already-booked guard: the distribution may exist from an earlier run, a
+        // half-finished send, or a concurrent execution. Qualtrics happily accepts a
+        // second identical invitation, so without this check a re-run double-books
+        // every contact whose SurveysScheduled write never landed.
+        {
+            let rows = dist_rows!();
+            if rows.iter().any(|r| r.contact_lookup_id == lookup_id && r.unsent) {
+                failed.push(fail(
+                    "this participant already has an unsent invitation for this survey; \
+                     cancel it on the Distributions screen first"
+                        .into(),
+                    false,
+                ));
+                emit(&window, done, total, &item.contact_name, false);
+                continue;
+            }
+        }
 
         let message_id = match item.method {
             Method::Sms => {
@@ -427,8 +484,9 @@ pub async fn execute_schedule(
                 send_local: String::new(),
                 error: format!(
                     "{count} invitations were scheduled but SurveysScheduled could not be \
-                     updated ({e}). Set it to {count} manually, or a re-run will schedule \
-                     this contact again."
+                     updated ({e}). Set it to {count} manually. A re-run will schedule this \
+                     contact again — and resend every invitation in the plan, including the \
+                     {count} that were already booked."
                 ),
                 retryable: true,
             });

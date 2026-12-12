@@ -1,6 +1,7 @@
 """QualtricsClient pagination and write helpers — no live Qualtrics."""
 
 from app.qualtrics import QualtricsClient
+from app import qualtrics as qmod
 
 
 def test_get_elements_follows_next_page(monkeypatch):
@@ -48,3 +49,60 @@ def test_url_and_write_methods_exist():
     assert hasattr(client, "put")
     assert hasattr(client, "delete")
     client.close()
+
+
+def _mock_client(monkeypatch, status: int, text: str) -> QualtricsClient:
+    import httpx
+
+    from app import qualtrics as qmod
+
+    client = qmod.QualtricsClient("yul1", "tok")
+
+    def handler(_request):
+        req = httpx.Request("GET", "https://yul1.qualtrics.com/API/v3/x")
+        return httpx.Response(status, text=text, request=req)
+
+    client._client = httpx.Client(transport=httpx.MockTransport(handler))
+    return client
+
+
+def test_non_json_error_body_is_never_echoed(monkeypatch):
+    # An error response can carry participant data; the raw text must not reach
+    # the browser through the error detail.
+    client = _mock_client(monkeypatch, 500, "<html>oops participant@example.com</html>")
+    try:
+        client.get("x")
+        raise AssertionError("expected QualtricsError")
+    except qmod.QualtricsError as exc:
+        assert exc.status == 502
+        assert "non-JSON" in exc.message
+        assert "participant@example.com" not in exc.message
+
+
+def test_meta_less_json_error_does_not_fall_back_to_raw_text(monkeypatch):
+    client = _mock_client(
+        monkeypatch, 500, '{"unexpected": true, "email": "leak@example.com"}'
+    )
+    try:
+        client.get("x")
+        raise AssertionError("expected QualtricsError")
+    except qmod.QualtricsError as exc:
+        assert exc.status == 500
+        assert "leak@example.com" not in exc.message
+        assert "HTTP 500" in exc.message
+
+
+def test_qualtrics_error_sentence_is_kept(monkeypatch):
+    client = _mock_client(
+        monkeypatch,
+        400,
+        '{"meta":{"httpStatus":"400 - Bad Request",'
+        '"error":{"errorCode":"EE_1","errorMessage":"The survey does not exist"}}}',
+    )
+    try:
+        client.get("x")
+        raise AssertionError("expected QualtricsError")
+    except qmod.QualtricsError as exc:
+        assert exc.status == 400
+        assert exc.message == "The survey does not exist"
+        assert exc.code == "EE_1"

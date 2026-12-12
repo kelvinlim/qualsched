@@ -147,7 +147,7 @@ pub fn resolve_slot<R: Rng + ?Sized>(slot: Slot, rng: &mut R) -> ResolvedTime {
 // Eligibility
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Method {
     Sms,

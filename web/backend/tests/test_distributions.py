@@ -373,6 +373,42 @@ def test_delete_unsent_for_contact(ctx, monkeypatch):
     assert "CID_ada" in fake.contacts
 
 
+def test_contact_delete_cancels_unsent_for_both_methods(ctx, monkeypatch):
+    # A contact scheduled while email was their method and later switched to SMS
+    # (or the reverse) must have BOTH methods' invitations cancelled on removal;
+    # searching only the current method orphans the other method's rows while the
+    # removal still reports success.
+    http, _, _ = ctx
+    _ready_account(http)
+    fake = DistFake()
+    ada = _eligible_raw()
+    ada["embeddedData"]["ContactMethod"] = "sms"  # current method: sms
+    fake.add(ada)
+    fake.add_distribution(
+        ident="EMD_sms",
+        method="sms",
+        survey_id="SV_1",
+        contact_lookup_id="CGC_secret",
+        send_date=FUTURE,
+    )
+    fake.add_distribution(
+        ident="EMD_email",
+        method="email",
+        survey_id="SV_1",
+        contact_lookup_id="CGC_secret",
+        send_date=FUTURE,
+    )
+    _install(monkeypatch, fake)
+
+    r = http.delete(f"{CONTACTS}/CID_ada")
+    assert r.status_code == 200, r.text
+    assert r.json()["cancelled"] == 2
+    assert fake.distributions == []
+    deletes = [c[1] for c in fake.calls if c[0] == "delete"]
+    assert "distributions/sms/EMD_sms?surveyId=SV_1" in deletes
+    assert "distributions/EMD_email" in deletes
+
+
 def test_contact_delete_cancels_unsent_first(ctx, monkeypatch):
     http, _, _ = ctx
     _ready_account(http)
