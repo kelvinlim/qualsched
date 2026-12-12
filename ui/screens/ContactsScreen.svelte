@@ -99,16 +99,30 @@
 
   async function load() {
     if (!app.account || !app.project) return;
+    // Capture the context so a result that lands after the user switched profiles
+    // is discarded instead of showing the old profile's mailing list.
+    const accountId = app.account.id;
+    const projectId = app.project.id;
     loadOp += 1;
+    const op = loadOp;
     loading = true;
     error = "";
     try {
-      contacts = await api.getContacts(app.account.id, app.project.id);
+      const next = await api.getContacts(accountId, projectId);
+      if (
+        op !== loadOp ||
+        app.selectedAccountId !== accountId ||
+        app.selectedProjectId !== projectId
+      ) {
+        return;
+      }
+      contacts = next;
       selected = new Set();
     } catch (e) {
+      if (op !== loadOp) return;
       error = errorMessage(e);
     } finally {
-      loading = false;
+      if (op === loadOp) loading = false;
     }
   }
 

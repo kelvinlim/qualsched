@@ -10,6 +10,10 @@ from dataclasses import dataclass
 from typing import Literal
 
 DEFAULT_TIMEZONE = "America/Chicago"
+# Bounds on a per-participant `ExpireMinutes`. A value outside this range is a data
+# error, not a schedule: `timedelta` overflows on huge values, and a negative expiry
+# would put the link's end before its start. Mirrors the Rust `MAX_EXPIRE_MINUTES`.
+MAX_EXPIRE_MINUTES = 60 * 24 * 366
 
 
 @dataclass(frozen=True)
@@ -171,6 +175,10 @@ def contact_eligibility(
     expire = int_field(embedded, "ExpireMinutes")
     if expire is None:
         expire = defaults.minutes_expire
+    # Bound it here so one bad record can neither overflow `timedelta`
+    # (`build_contact_plan`) nor produce an expiry before the send time.
+    if not 0 <= expire <= MAX_EXPIRE_MINUTES:
+        return f"ExpireMinutes {expire} is outside 0..={MAX_EXPIRE_MINUTES}"
 
     return Eligible(
         method=method,

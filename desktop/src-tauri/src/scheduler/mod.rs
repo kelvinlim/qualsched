@@ -13,6 +13,10 @@ pub const DEFAULT_TIMEZONE: &str = "America/Chicago";
 const MINUTES_PER_DAY: u32 = 1440;
 /// A slot this close to now is treated as already past — the POST would land after it.
 const PAST_MARGIN_SECONDS: i64 = 60;
+/// Bounds on a per-participant `ExpireMinutes`. A value outside this range is a data
+/// error, not a schedule: chrono's `Duration::minutes` panics on overflow, and a
+/// negative expiry would put the link's end before its start.
+pub const MAX_EXPIRE_MINUTES: i64 = 60 * 24 * 366;
 
 // ---------------------------------------------------------------------------
 // Time slots
@@ -248,6 +252,13 @@ pub fn contact_eligibility(
     // MINUTES_EXP, which never matched MINUTES_EXPIRE and silently fell back to 60.
     let expire_minutes =
         int_field(embedded, "ExpireMinutes").unwrap_or(defaults.minutes_expire as i64);
+    // Bound it here so one bad record can neither panic `Duration::minutes`
+    // (`build_contact_plan`) nor produce an expiry before the send time.
+    if !(0..=MAX_EXPIRE_MINUTES).contains(&expire_minutes) {
+        return Eligibility::Skipped(format!(
+            "ExpireMinutes {expire_minutes} is outside 0..={MAX_EXPIRE_MINUTES}"
+        ));
+    }
 
     Eligibility::Eligible {
         method,
@@ -379,6 +390,19 @@ pub fn build_contact_plan<R: Rng + ?Sized>(
             )
         }
     };
+
+    // Same bound `contact_eligibility` enforces, so a caller that builds a plan
+    // directly still cannot panic `Duration::minutes` on overflow or produce an
+    // expiry before the send time.
+    if !(0..=MAX_EXPIRE_MINUTES).contains(&input.expire_minutes) {
+        return (
+            items,
+            vec![skip(format!(
+                "ExpireMinutes {} is outside 0..={}",
+                input.expire_minutes, MAX_EXPIRE_MINUTES
+            ))],
+        );
+    }
 
     let cutoff = now + Duration::seconds(PAST_MARGIN_SECONDS);
 

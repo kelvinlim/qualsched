@@ -11,6 +11,10 @@
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
 
   let preview = $state<SchedulePreview | null>(null);
+  /** Which account/profile the current preview belongs to, so a late result or a
+   * profile switch cannot send one profile's plan against another. */
+  let previewAccountId: string | null = null;
+  let previewProjectId: string | null = null;
   let report = $state<SendReport | null>(null);
   let error = $state("");
   let computing = $state(false);
@@ -24,28 +28,61 @@
   $effect(() => {
     void app.selectedProjectId;
     preview = null;
+    previewAccountId = null;
+    previewProjectId = null;
     report = null;
     error = "";
   });
 
   async function compute() {
     if (!app.account || !app.project) return;
+    // Capture the context so a result that lands after the user switched profiles
+    // is discarded instead of overwriting the new profile's (empty) state.
+    const accountId = app.account.id;
+    const projectId = app.project.id;
     computeOp += 1;
+    const op = computeOp;
     computing = true;
     error = "";
     report = null;
     try {
-      preview = await api.previewSchedule(app.account.id, app.project.id);
+      const next = await api.previewSchedule(accountId, projectId);
+      if (
+        op !== computeOp ||
+        app.selectedAccountId !== accountId ||
+        app.selectedProjectId !== projectId
+      ) {
+        return;
+      }
+      preview = next;
+      previewAccountId = accountId;
+      previewProjectId = projectId;
     } catch (e) {
+      if (op !== computeOp) return;
       error = errorMessage(e);
       preview = null;
     } finally {
-      computing = false;
+      if (op === computeOp) computing = false;
     }
   }
 
   async function send() {
     if (!app.account || !app.project || !preview) return;
+    // The plan belongs to the profile that computed it. If the user switched
+    // profiles while it was on screen, refuse rather than execute it against a
+    // different account/project.
+    const planAccountId = previewAccountId;
+    const planProjectId = previewProjectId;
+    if (
+      planAccountId !== app.selectedAccountId ||
+      planProjectId !== app.selectedProjectId
+    ) {
+      error = "This plan belongs to a different survey profile; re-run the preview.";
+      preview = null;
+      previewAccountId = null;
+      previewProjectId = null;
+      return;
+    }
     sendOp += 1;
     sending = true;
     error = "";
@@ -62,6 +99,8 @@
       );
       // The plan is spent: SurveysScheduled now blocks these contacts.
       preview = null;
+      previewAccountId = null;
+      previewProjectId = null;
     } catch (e) {
       error = errorMessage(e);
     } finally {

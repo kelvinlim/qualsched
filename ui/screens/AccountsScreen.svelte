@@ -1,6 +1,7 @@
 <script lang="ts">
   import * as api from "@qualsched/api";
   import * as cache from "../lib/cache.svelte";
+  import { maskPhiText } from "../lib/phi";
   import { app, newAccount } from "../lib/state.svelte";
   import { errorMessage, type Account } from "../lib/types";
   import ApiDropdown from "../components/ApiDropdown.svelte";
@@ -121,7 +122,7 @@
         style="width: 100%; text-align: left;"
         onclick={() => app.select(account.id)}
       >
-        <span>{account.name || "(unnamed)"}</span>
+        <span>{maskPhiText(app.hidePhi, account.name, "(unnamed)")}</span>
         <span class="spacer"></span>
         <span class="badge muted">{account.dataCenter || "?"}</span>
       </button>
@@ -230,7 +231,7 @@
       <ConfirmDialog
         bind:open={confirmDelete}
         title="Delete this account?"
-        body={`"${draft.name}" and its ${draft.projects.length} survey profile(s) will be removed from QualSched, along with its stored token. Nothing in Qualtrics is changed.`}
+        body={`"${maskPhiText(app.hidePhi, draft.name, "(unnamed)")}" and its ${draft.projects.length} survey profile(s) will be removed from QualSched, along with its stored token. Nothing in Qualtrics is changed.`}
         confirmLabel="Delete"
         danger
         onconfirm={removeAccount}

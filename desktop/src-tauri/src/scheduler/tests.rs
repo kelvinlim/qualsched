@@ -284,6 +284,66 @@ fn expiration_follows_send_time() {
     assert_eq!(items[0].expire_utc - items[0].send_utc, Duration::minutes(45));
 }
 
+#[test]
+fn absurd_expire_minutes_is_skipped_not_panicked() {
+    // `Duration::minutes` panics on overflow; a bad embedded value must yield a
+    // Skipped reason instead of taking down the whole plan.
+    let slots = [Slot::Fixed(800)];
+    let now = Utc.with_ymd_and_hms(2026, 6, 1, 0, 0, 0).unwrap();
+
+    for bad in [i64::MAX, i64::MIN, MAX_EXPIRE_MINUTES + 1, -1] {
+        let mut input = plan_inputs(&slots, "2026-07-15", 1);
+        input.expire_minutes = bad;
+        let (items, skipped) = build_contact_plan(&input, now, &mut rng());
+        assert!(items.is_empty(), "expire_minutes={bad} produced items");
+        assert_eq!(skipped.len(), 1, "expire_minutes={bad}");
+        assert!(
+            skipped[0].reason.contains("ExpireMinutes"),
+            "expire_minutes={bad}: {}",
+            skipped[0].reason
+        );
+    }
+}
+
+#[test]
+fn eligibility_rejects_out_of_range_expire_minutes() {
+    for bad in [
+        MAX_EXPIRE_MINUTES + 1,
+        i64::MAX,
+        -1,
+        -(1i64 << 40),
+    ] {
+        let e = embedded(&[
+            ("SurveysScheduled", "0"),
+            ("NumDays", "1"),
+            ("ContactMethod", "sms"),
+            ("TimeSlots", "800"),
+            ("StartDate", "2026-07-15"),
+            ("ExpireMinutes", &bad.to_string()),
+        ]);
+        match contact_eligibility(&e, &defaults()) {
+            Eligibility::Skipped(reason) => assert!(
+                reason.contains("ExpireMinutes"),
+                "expire={bad}: {reason}"
+            ),
+            other => panic!("expire={bad} was not skipped: {other:?}"),
+        }
+    }
+    // The bound itself is eligible.
+    let ok = embedded(&[
+        ("SurveysScheduled", "0"),
+        ("NumDays", "1"),
+        ("ContactMethod", "sms"),
+        ("TimeSlots", "800"),
+        ("StartDate", "2026-07-15"),
+        ("ExpireMinutes", &MAX_EXPIRE_MINUTES.to_string()),
+    ]);
+    assert!(matches!(
+        contact_eligibility(&ok, &defaults()),
+        Eligibility::Eligible { .. }
+    ));
+}
+
 // --- eligibility -----------------------------------------------------------
 
 #[test]

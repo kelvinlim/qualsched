@@ -167,28 +167,22 @@ pub async fn remove_from_mailing_list(
     Ok(())
 }
 
-/// Applies changes to a contact and PUTs the whole record back.
+/// Builds the PUT payload for an existing contact: applies core-field edits and
+/// embedded updates, strips the read-only fields Qualtrics echoes back, and
+/// enforces the identity requirement. Pure so the rejection paths are unit-tested
+/// without a live Qualtrics.
 ///
 /// `core` names identity fields (see [`CORE_FIELDS`]); `updates` names embedded-data
 /// keys. `seed` holds project defaults: keys absent from the contact are initialized
 /// from it, keys already present are left alone unless named in `updates`. This mirrors
 /// the CLI's behavior of never clobbering per-participant values with template values.
-#[allow(clippy::too_many_arguments)]
-pub async fn update_contact(
-    client: &QualtricsClient,
-    directory_id: &str,
-    mailing_list_id: &str,
+pub fn build_update_payload(
     contact: &RawContact,
     core: &BTreeMap<String, String>,
     seed: &[(String, String)],
     updates: &BTreeMap<String, String>,
     log_entry: Option<Value>,
-) -> AppResult<RawContact> {
-    let contact_id = contact
-        .id()
-        .ok_or_else(|| AppError::Invalid("contact has no contactId".into()))?
-        .to_string();
-
+) -> AppResult<Value> {
     let mut data = contact
         .json
         .as_object()
@@ -235,11 +229,51 @@ pub async fn update_contact(
     if data.get("email").map_or(true, Value::is_null) {
         data.remove("email");
     }
+    // A PUT with no email at all is rejected by Qualtrics ("email cannot be empty"),
+    // and clearing the name too would leave the record with nothing identifying it.
+    // Mirror the create-time requirement so the failure is a clear message here
+    // instead of an opaque API error after the whole edit is already lost.
+    let has_identity = ["firstName", "lastName", "email", "phone"]
+        .iter()
+        .any(|key| {
+            data.get(*key)
+                .and_then(Value::as_str)
+                .map(|v| !v.trim().is_empty())
+                .unwrap_or(false)
+        });
+    if !has_identity {
+        return Err(AppError::Invalid(
+            "a participant needs at least a name, email address or phone number; \
+             the email was not cleared"
+                .into(),
+        ));
+    }
     if data.get("language").map_or(true, Value::is_null) {
         data.insert("language".into(), json!("en"));
     }
 
-    let payload = Value::Object(data);
+    Ok(Value::Object(data))
+}
+
+/// Applies changes to a contact and PUTs the whole record back.
+#[allow(clippy::too_many_arguments)]
+pub async fn update_contact(
+    client: &QualtricsClient,
+    directory_id: &str,
+    mailing_list_id: &str,
+    contact: &RawContact,
+    core: &BTreeMap<String, String>,
+    seed: &[(String, String)],
+    updates: &BTreeMap<String, String>,
+    log_entry: Option<Value>,
+) -> AppResult<RawContact> {
+    let contact_id = contact
+        .id()
+        .ok_or_else(|| AppError::Invalid("contact has no contactId".into()))?
+        .to_string();
+
+    let payload = build_update_payload(contact, core, seed, updates, log_entry)?;
+
     client
         .put(
             &format!(
@@ -275,6 +309,64 @@ fn append_log_data(existing: Option<&Value>, entry: Value) -> AppResult<String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn raw_contact(extra: Value) -> RawContact {
+        let mut json = json!({
+            "contactId": "CID_1",
+            "contactLookupId": "CGC_1",
+            "mailingListUnsubscribed": false,
+            "firstName": "Ada",
+            "lastName": "Lovelace",
+            "email": "ada@example.com",
+            "phone": "16125551234",
+            "language": "en",
+            "embeddedData": { "NumDays": "7" },
+        });
+        if let (Value::Object(map), Value::Object(overlay)) = (&mut json, extra) {
+            for (k, v) in overlay {
+                map.insert(k, v);
+            }
+        }
+        RawContact { json }
+    }
+
+    #[test]
+    fn clearing_the_only_email_is_rejected_before_the_put() {
+        // Qualtrics rejects a contact PUT with no email ("email cannot be empty");
+        // the guard must turn that into a clear client-side error instead.
+        let contact = raw_contact(json!({ "firstName": "", "lastName": "", "phone": "" }));
+        let core: BTreeMap<String, String> =
+            [("email".to_string(), "   ".to_string())].into_iter().collect();
+        let err = build_update_payload(&contact, &core, &[], &BTreeMap::new(), None)
+            .expect_err("clearing the last identity field must be rejected");
+        let msg = err.to_string();
+        assert!(msg.contains("name, email address or phone number"), "{msg}");
+    }
+
+    #[test]
+    fn dropping_email_is_allowed_when_a_name_remains() {
+        let contact = raw_contact(json!({}));
+        let core: BTreeMap<String, String> =
+            [("email".to_string(), String::new())].into_iter().collect();
+        let payload =
+            build_update_payload(&contact, &core, &[], &BTreeMap::new(), None).unwrap();
+        assert!(payload.get("email").is_none(), "email key must be omitted");
+        assert_eq!(payload["firstName"], "Ada");
+        // Read-only echo fields stay stripped; language gets defaulted.
+        assert!(payload.get("contactId").is_none());
+        assert!(payload.get("contactLookupId").is_none());
+        assert!(payload.get("mailingListUnsubscribed").is_none());
+        assert_eq!(payload["language"], "en");
+    }
+
+    #[test]
+    fn phone_only_contact_can_keep_itself() {
+        let contact = raw_contact(json!({ "firstName": "", "lastName": "", "email": "" }));
+        let payload =
+            build_update_payload(&contact, &BTreeMap::new(), &[], &BTreeMap::new(), None)
+                .unwrap();
+        assert_eq!(payload["phone"], "16125551234");
+    }
 
     #[test]
     fn appends_to_existing_array() {

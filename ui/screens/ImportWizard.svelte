@@ -1,6 +1,7 @@
 <script lang="ts">
   import * as api from "@qualsched/api";
   import { effectiveDirectory, effectiveMessageLibrary } from "../lib/container-resolve";
+  import { maskPhiText } from "../lib/phi";
   import { app } from "../lib/state.svelte";
   import { errorMessage, type ImportPreview } from "../lib/types";
   import BusyMark from "../components/BusyMark.svelte";
@@ -68,10 +69,12 @@
       const intoExisting = targetAccountId !== "";
       const accountId = intoExisting ? targetAccountId : preview.account.id;
       const projectId = preview.project.id;
-      const projectName = preview.project.name;
-      const accountName = intoExisting
-        ? (targetAccount?.name ?? "")
-        : preview.account.name;
+      const projectName = maskPhiText(app.hidePhi, preview.project.name, "(unnamed)");
+      const accountName = maskPhiText(
+        app.hidePhi,
+        intoExisting ? (targetAccount?.name ?? "") : preview.account.name,
+        "(unnamed)",
+      );
 
       const token =
         tokenInput.trim() ||
@@ -146,13 +149,13 @@
       !same(preview.account.dataCenter, target.dataCenter)
     ) {
       out.push(
-        `The file was written for data center ${preview.account.dataCenter}, but "${target.name}" uses ${target.dataCenter}. Survey, mailing list and message IDs do not carry across data centers — this profile will almost certainly find nothing.`,
+        `The file was written for data center ${preview.account.dataCenter}, but "${maskPhiText(app.hidePhi, target.name, "(unnamed)")}" uses ${target.dataCenter}. Survey, mailing list and message IDs do not carry across data centers — this profile will almost certainly find nothing.`,
       );
     }
     const importedDir = effectiveDirectory(preview.account, preview.project);
     if (!target.defaultDirectory && !importedDir) {
       out.push(
-        `"${target.name}" has no contact directory set and the file does not name one. Set one on Accounts or Survey profile before fetching contacts.`,
+        `"${maskPhiText(app.hidePhi, target.name, "(unnamed)")}" has no contact directory set and the file does not name one. Set one on Accounts or Survey profile before fetching contacts.`,
       );
     }
 
@@ -166,7 +169,7 @@
         : undefined;
     if (duplicate) {
       out.push(
-        `"${target.name}" already has a profile ("${duplicate.name || "unnamed"}") on the same survey and mailing list. Importing adds a second one, and both would schedule the same people.`,
+        `"${maskPhiText(app.hidePhi, target.name, "(unnamed)")}" already has a profile ("${maskPhiText(app.hidePhi, duplicate.name, "unnamed")}") on the same survey and mailing list. Importing adds a second one, and both would schedule the same people.`,
       );
     }
     return out;
@@ -224,8 +227,7 @@
           <option value="">Create a new account</option>
           {#each app.config.accounts as account (account.id)}
             <option value={account.id}>
-              Add to "{account.name || "(unnamed)"}" ({account.dataCenter ||
-                "no data center"})
+              Add to "{maskPhiText(app.hidePhi, account.name, "(unnamed)")}" ({account.dataCenter || "no data center"})
             </option>
           {/each}
         </select>

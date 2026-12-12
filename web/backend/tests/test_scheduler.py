@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from random import Random
 from zoneinfo import ZoneInfo
 
-from app.eligibility import Slot
+from app.eligibility import MAX_EXPIRE_MINUTES, Slot
 from app.scheduler import (
     PlanInputs,
     ResolvedTime,
@@ -12,6 +12,7 @@ from app.scheduler import (
     decorate_message,
     decorate_sms,
     fmt_qualtrics_time,
+    multi_administration_warning,
     resolve_slot,
 )
 
@@ -130,6 +131,38 @@ def test_expiration_follows_send_time():
         plan_inputs([Slot("fixed", 800)], "2026-07-15", 1, expire_minutes=45), now, rng()
     )
     assert items[0].expire_utc - items[0].send_utc == timedelta(minutes=45)
+
+
+def test_absurd_expire_minutes_is_skipped_not_overflowed():
+    # `timedelta(minutes=2**50)` raises OverflowError; a bad embedded value must
+    # yield a skip reason instead of taking down the whole plan. Mirrors the Rust
+    # `absurd_expire_minutes_is_skipped_not_panicked` test.
+    now = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    for bad in [2**50, MAX_EXPIRE_MINUTES + 1, -1, -(2**40)]:
+        items, skipped = build_contact_plan(
+            plan_inputs([Slot("fixed", 800)], "2026-07-15", 1, expire_minutes=bad),
+            now,
+            rng(),
+        )
+        assert items == [], f"expire_minutes={bad} produced items"
+        assert len(skipped) == 1, f"expire_minutes={bad}"
+        assert "ExpireMinutes" in skipped[0].reason, f"expire_minutes={bad}"
+
+
+def test_multi_administration_warning_matches_desktop_string():
+    # The warning text is user-facing safety copy about Qualtrics dropping
+    # duplicate SMS; both backends must emit the identical sentence.
+    assert multi_administration_warning(0) is None
+    assert multi_administration_warning(1) is None
+    warning = multi_administration_warning(4)
+    assert warning is not None
+    assert warning == (
+        "Some participants are scheduled for 4 invitations a day. "
+        "Qualtrics drops a second SMS with the same wording to the same number within "
+        "24 hours. Each SMS now carries a unique tag before the survey link so the "
+        "copies differ — send a test participant first and confirm every slot arrives "
+        "before enrolling the rest of the list."
+    )
 
 
 def test_bad_start_date_is_skipped_with_a_reason():

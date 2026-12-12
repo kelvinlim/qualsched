@@ -1,6 +1,7 @@
 <script lang="ts">
   import * as api from "@qualsched/api";
   import { effectiveDirectory, effectiveMessageLibrary } from "../lib/container-resolve";
+  import { maskPhiText } from "../lib/phi";
   import { app } from "../lib/state.svelte";
   import { errorMessage } from "../lib/types";
   import BusyMark from "../components/BusyMark.svelte";
@@ -45,7 +46,7 @@
     const effSmsLib = effectiveMessageLibrary(app.account, app.project, "sms");
     const effEmailLib = effectiveMessageLibrary(app.account, app.project, "email");
     const list: [string, string][] = [
-      ["Account", app.account.name || "(unnamed account)"],
+      ["Account", maskPhiText(app.hidePhi, app.account.name, "(unnamed account)")],
       ["Data center", app.account.dataCenter],
       ["Contact directory", effDir],
       [effEmailLib !== effSmsLib ? "SMS library" : "Message library", effSmsLib],
@@ -54,7 +55,7 @@
       list.push(["Email library", effEmailLib]);
     }
     list.push(
-      ["Survey profile", app.project.name || "(unnamed profile)"],
+      ["Survey profile", maskPhiText(app.hidePhi, app.project.name, "(unnamed profile)")],
       ["Survey", app.project.surveyId],
       ["Mailing list", app.project.mailingListId],
       ["SMS template", app.project.messageId],
@@ -70,7 +71,7 @@
 
 <h1>Export Config</h1>
 <p class="subtitle">
-  Save <strong>{app.project?.name || "this survey profile"}</strong> as a settings file.
+  Save <strong>{maskPhiText(app.hidePhi, app.project?.name, "this survey profile")}</strong> as a settings file.
   Import Config on another computer reads it back, and so does the old command-line tool.
 </p>
 

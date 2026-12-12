@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from random import Random
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from app.eligibility import Slot
+from app.eligibility import MAX_EXPIRE_MINUTES, Slot
 
 DEFAULT_TIMEZONE = "America/Chicago"
 MINUTES_PER_DAY = 1440
@@ -169,6 +169,15 @@ def build_contact_plan(
     if start is None:
         return items, [skip(f"StartDate {input.start_date!r} is not a YYYY-MM-DD date")]
 
+    # Same bound `contact_eligibility` enforces, so a caller that builds a plan
+    # directly still cannot overflow `timedelta` or produce expire < send.
+    if not 0 <= input.expire_minutes <= MAX_EXPIRE_MINUTES:
+        return items, [
+            skip(
+                f"ExpireMinutes {input.expire_minutes} is outside 0..={MAX_EXPIRE_MINUTES}"
+            )
+        ]
+
     cutoff = now + timedelta(seconds=PAST_MARGIN_SECONDS)
 
     for day in range(input.num_days):
@@ -215,6 +224,23 @@ def build_contact_plan(
             )
 
     return items, skipped
+
+
+def multi_administration_warning(max_slots_per_day: int) -> str | None:
+    """What to tell the user when a plan asks for more than one invitation a day.
+
+    Mirrors the Rust `multi_administration_warning` string exactly — the two
+    backends must not drift on what the user is warned about before sending.
+    """
+    if max_slots_per_day <= 1:
+        return None
+    return (
+        f"Some participants are scheduled for {max_slots_per_day} invitations a day. "
+        "Qualtrics drops a second SMS with the same wording to the same number within "
+        "24 hours. Each SMS now carries a unique tag before the survey link so the "
+        "copies differ — send a test participant first and confirm every slot arrives "
+        "before enrolling the rest of the list."
+    )
 
 
 def decorate_message(body: str, method: str, rng: Random) -> str:

@@ -2,6 +2,7 @@
 
 from app.eligibility import (
     DEFAULT_TIMEZONE,
+    MAX_EXPIRE_MINUTES,
     EligibilityDefaults,
     Eligible,
     Slot,
@@ -147,3 +148,24 @@ def test_skip_reasons_are_specific():
     no_method = embedded(base)
     del no_method["ContactMethod"]
     assert "UseSMS" in reason_of(no_method)
+
+
+def test_out_of_range_expire_minutes_is_skipped():
+    # A bad ExpireMinutes must be a skip reason, never an overflow in timedelta
+    # or an expiry before the send time. Mirrors the Rust eligibility guard.
+    base = [
+        ("SurveysScheduled", "0"),
+        ("NumDays", "1"),
+        ("ContactMethod", "sms"),
+        ("TimeSlots", "800"),
+        ("StartDate", "2026-07-15"),
+    ]
+    for bad in [MAX_EXPIRE_MINUTES + 1, 2**50, 2**63, -1, -(2**40)]:
+        e = embedded(base + [("ExpireMinutes", str(bad))])
+        reason = reason_of(e)
+        assert "ExpireMinutes" in reason, f"expire={bad}: {reason}"
+
+    ok = embedded(base + [("ExpireMinutes", str(MAX_EXPIRE_MINUTES))])
+    assert isinstance(contact_eligibility(ok, defaults()), Eligible)
+    zero = embedded(base + [("ExpireMinutes", "0")])
+    assert isinstance(contact_eligibility(zero, defaults()), Eligible)

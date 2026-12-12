@@ -111,7 +111,11 @@ def test_preview_maps_eligible_vs_skipped(ctx, monkeypatch):
     reasons = {s["contactId"]: s["reason"] for s in body["skippedContacts"]}
     assert "NumDays" in reasons["CID_skip"]
     assert "already scheduled (SurveysScheduled = 12)" == reasons["CID_done"]
-    assert body["warnings"] == []
+    # Two slots a day, so the multi-administration warning must fire — the same
+    # sentence the desktop preview emits (see tests/test_scheduler.py).
+    assert len(body["warnings"]) == 1
+    assert body["warnings"][0].startswith("Some participants are scheduled for 2")
+    assert "test participant first" in body["warnings"][0]
     assert SECRET not in r.text
     assert "token" not in r.text.lower()
     assert fake.calls[0][0] == "get_elements"
@@ -224,6 +228,24 @@ def test_400_when_survey_missing(ctx, monkeypatch):
     assert "survey" in r.json()["detail"]["message"].lower()
 
 
+def _sms_plan_item() -> dict:
+    """A minimal but schema-valid PlanItem for execute-endpoint tests."""
+    return {
+        "contactId": "CID_ada",
+        "contactName": "Ada",
+        "contactExtRef": "P1",
+        "destination": "16125551234",
+        "method": "sms",
+        "dayIndex": 0,
+        "slotLabel": "0800",
+        "surveyId": "SV_1",
+        "surveyLabel": "original",
+        "sendLocal": "2026-09-01 08:00 CDT",
+        "sendUtc": "2026-09-01T13:00:00Z",
+        "expireUtc": "2026-09-01T14:00:00Z",
+    }
+
+
 def test_400_when_message_missing(ctx, monkeypatch):
     http, _, _ = ctx
     account = {**ACCOUNT}
@@ -232,9 +254,51 @@ def test_400_when_message_missing(ctx, monkeypatch):
     assert http.post(f"/api/accounts/{AID}/projects", json=project).status_code == 200
     assert http.put(f"/api/accounts/{AID}/token", json={"token": SECRET}).status_code == 200
     _install(monkeypatch, ScheduleFake())
-    r = http.post(PREVIEW)
+    r = http.post(EXECUTE, json={"items": [_sms_plan_item()]})
     assert r.status_code == 400, r.text
     assert "sms message" in r.json()["detail"]["message"].lower()
+
+
+def test_email_only_plan_executes_without_an_sms_message(ctx, monkeypatch):
+    # Preview never required an SMS message, so an email-only project previews
+    # fine. Execute must not reject the whole plan for lacking one either —
+    # the per-item checks handle whichever methods the plan actually uses.
+    http, _, _ = ctx
+    account = {**ACCOUNT}
+    project = {**PROJECT, "messageId": ""}
+    assert http.post("/api/accounts", json=account).status_code == 200
+    assert http.post(f"/api/accounts/{AID}/projects", json=project).status_code == 200
+    assert http.put(f"/api/accounts/{AID}/token", json={"token": SECRET}).status_code == 200
+    fake = ScheduleFake()
+    raw = _eligible_raw("CID_mail")
+    raw["embeddedData"]["ContactMethod"] = "email"
+    fake.add(raw)
+    _install(monkeypatch, fake)
+
+    preview = http.post(PREVIEW)
+    assert preview.status_code == 200, preview.text
+    plan = preview.json()
+    assert plan["items"] and all(i["method"] == "email" for i in plan["items"])
+
+    sent = http.post(EXECUTE, json=plan)
+    assert sent.status_code == 200, sent.text
+    report = sent.json()
+    assert report["scheduled"] == len(plan["items"])
+    assert report["failed"] == []
+    assert [c for c in fake.calls if c[0] == "post" and c[1] == "distributions/sms"] == []
+
+
+def test_execute_rejects_email_plan_when_email_message_missing(ctx, monkeypatch):
+    http, _, _ = ctx
+    account = {**ACCOUNT}
+    project = {**PROJECT, "messageIdEmail": ""}
+    assert http.post("/api/accounts", json=account).status_code == 200
+    assert http.post(f"/api/accounts/{AID}/projects", json=project).status_code == 200
+    assert http.put(f"/api/accounts/{AID}/token", json={"token": SECRET}).status_code == 200
+    _install(monkeypatch, ScheduleFake())
+    r = http.post(EXECUTE, json={"items": [{**_sms_plan_item(), "method": "email"}]})
+    assert r.status_code == 400, r.text
+    assert "email message" in r.json()["detail"]["message"].lower()
 
 
 def test_execute_creates_one_distribution_per_item_and_updates_surveys_scheduled(

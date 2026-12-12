@@ -39,16 +39,32 @@
 
   async function load() {
     if (!app.account || !app.project) return;
+    // Capture the context so a result that lands after the user switched profiles
+    // is discarded instead of showing the old profile's distributions.
+    const accountId = app.account.id;
+    const projectId = app.project.id;
+    const wantedMethod = method;
     loadOp += 1;
+    const op = loadOp;
     loading = true;
     error = "";
     try {
-      rows = await api.listDistributions(app.account.id, app.project.id, method);
+      const next = await api.listDistributions(accountId, projectId, wantedMethod);
+      if (
+        op !== loadOp ||
+        wantedMethod !== method ||
+        app.selectedAccountId !== accountId ||
+        app.selectedProjectId !== projectId
+      ) {
+        return;
+      }
+      rows = next;
       selected = new Set();
     } catch (e) {
+      if (op !== loadOp) return;
       error = errorMessage(e);
     } finally {
-      loading = false;
+      if (op === loadOp) loading = false;
     }
   }
 

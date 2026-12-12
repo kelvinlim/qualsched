@@ -19,7 +19,13 @@ router = APIRouter(
 
 
 def _context(
-    db: Session, user: User, account_id: str, project_id: str, *, for_execute: bool
+    db: Session,
+    user: User,
+    account_id: str,
+    project_id: str,
+    *,
+    for_execute: bool,
+    plan: SchedulePreview | None = None,
 ) -> tuple[QualtricsAccount, SurveyProfile]:
     account = get_account(db, user, account_id)
     profile = next((p for p in account.profiles if p.id == project_id), None)
@@ -27,7 +33,12 @@ def _context(
         raise app_error(404, "NotFound", "that account or project no longer exists")
     # Token / data-center first so a missing token is not reported as an empty plan.
     account_token(account)
-    require_schedule_ids(account, profile, for_execute=for_execute)
+    # Message ids are checked per item where they are used: preview computes the
+    # plan without requiring either message, execute re-checks each item's method
+    # against the profile. Gating either message up front rejected email-only or
+    # SMS-only projects that could schedule fine.
+    methods = {item.method for item in plan.items} if plan is not None else set()
+    require_schedule_ids(account, profile, for_execute=for_execute, methods=methods)
     return account, profile
 
 
@@ -54,7 +65,9 @@ def execute_schedule(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    account, profile = _context(db, user, account_id, project_id, for_execute=True)
+    account, profile = _context(
+        db, user, account_id, project_id, for_execute=True, plan=body
+    )
     try:
         with qualtrics_for(account) as client:
             return execute(client, account, profile, body)

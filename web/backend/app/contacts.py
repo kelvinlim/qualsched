@@ -299,6 +299,21 @@ def update_contact(
     data.pop("mailingListUnsubscribed", None)
     if data.get("email") is None:
         data.pop("email", None)
+    # A PUT with no email at all is rejected by Qualtrics ("email cannot be empty"),
+    # and clearing the name too would leave the record with nothing identifying it.
+    # Mirror the create-time requirement so the failure is a clear message here
+    # instead of an opaque API error after the whole edit is already lost.
+    has_identity = any(
+        str(data.get(key) or "").strip()
+        for key in ("firstName", "lastName", "email", "phone")
+    )
+    if not has_identity:
+        raise app_error(
+            400,
+            "Invalid",
+            "a participant needs at least a name, email address or phone number; "
+            "the email was not cleared",
+        )
     if data.get("language") is None:
         data["language"] = "en"
 

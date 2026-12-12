@@ -207,11 +207,9 @@ pub async fn execute_schedule(
         let (a, p) = resolve(&cfg, account_id, project_id)?;
         (a.clone(), p.clone())
     };
-    if project.message_id.trim().is_empty() {
-        return Err(AppError::Invalid(
-            "this project has no SMS message selected".into(),
-        ));
-    }
+    // Only the message(s) the plan actually uses are required, checked per item
+    // below. Gating on the SMS message unconditionally here rejected email-only
+    // plans that preview had already approved — preview never checks it either.
     // Without this the run POSTs `"surveyId": ""` for every item.
     let survey_id = project.survey_id.trim();
     if survey_id.is_empty() {
@@ -318,7 +316,17 @@ pub async fn execute_schedule(
         };
 
         let message_id = match item.method {
-            Method::Sms => project.message_id.clone(),
+            Method::Sms => {
+                if project.message_id.trim().is_empty() {
+                    failed.push(fail(
+                        "this project has no SMS message selected".into(),
+                        false,
+                    ));
+                    emit(&window, done, total, &item.contact_name, false);
+                    continue;
+                }
+                project.message_id.clone()
+            }
             Method::Email => {
                 if project.message_id_email.trim().is_empty() {
                     failed.push(fail(

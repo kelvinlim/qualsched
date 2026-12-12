@@ -9,6 +9,7 @@
     type PickerItem,
   } from "../lib/container-resolve";
   import { withAddedProject } from "../lib/project";
+  import { maskPhiText } from "../lib/phi";
   import { app, newProject } from "../lib/state.svelte";
   import { errorMessage, type Method, type Project } from "../lib/types";
   import ApiDropdown from "../components/ApiDropdown.svelte";
@@ -198,7 +199,7 @@
           style="width: 100%; text-align: left;"
           onclick={() => app.select(app.account!.id, project.id)}
         >
-          {project.name || "(unnamed)"}
+          {maskPhiText(app.hidePhi, project.name, "(unnamed)")}
         </button>
       {/each}
       <button style="width: 100%; margin-top: 0.35rem;" onclick={addProject}>
@@ -438,7 +439,7 @@
         <ConfirmDialog
           bind:open={confirmDelete}
           title="Delete this survey profile?"
-          body={`"${draft.name}" will be removed from QualSched. Nothing in Qualtrics is changed.`}
+          body={`"${maskPhiText(app.hidePhi, draft.name, "(unnamed)")}" will be removed from QualSched. Nothing in Qualtrics is changed.`}
           confirmLabel="Delete"
           danger
           onconfirm={removeProject}

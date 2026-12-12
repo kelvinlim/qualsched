@@ -261,6 +261,35 @@ def test_create_rejects_empty_identity(ctx, monkeypatch):
     assert "name" in r.json()["detail"]["message"]
 
 
+def test_update_rejects_clearing_the_last_identity_field(ctx, monkeypatch):
+    # Qualtrics rejects a contact PUT with no email at all ("email cannot be
+    # empty"), so clearing the only identifying field must fail here with a clear
+    # message instead of an opaque API error that loses the whole edit.
+    http, _, _ = ctx
+    _ready_account(http)
+    fake = FakeQualtrics()
+    fake.add(_eligible_raw("CID_1", firstName="", lastName="", phone=""))
+    _install(monkeypatch, fake)
+
+    # Email-only participant: clearing the email leaves nothing identifying.
+    r = http.put(f"{BASE}/CID_1", json={"core": {"email": "   "}, "fields": {}})
+    assert r.status_code == 400, r.text
+    assert "name, email address or phone number" in r.json()["detail"]["message"]
+    assert not any(c[0] == "put" for c in fake.calls), "PUT went out despite the guard"
+    # The stored contact is untouched.
+    assert fake.contacts["CID_1"]["email"] == "ada@example.com"
+
+    # A name remains, so dropping the email is allowed to proceed to the PUT.
+    named = _eligible_raw("CID_2", firstName="Grace", lastName="")
+    named["phone"] = ""
+    fake.add(named)
+    ok = http.put(f"{BASE}/CID_2", json={"core": {"email": ""}, "fields": {}})
+    assert ok.status_code == 200, ok.text
+    put = [c for c in fake.calls if c[0] == "put"][-1]
+    assert "email" not in put[2]
+    assert put[2]["firstName"] == "Grace"
+
+
 def test_defaults_fill_only(ctx, monkeypatch):
     http, _, _ = ctx
     _ready_account(http)
