@@ -1,6 +1,6 @@
 {
   "name": "qualsched",
-  "version": "0.2.9",
+  "version": "0.2.10",
   "description": "Desktop GUI for scheduling Qualtrics survey distributions",
   "type": "module",
   "scripts": {
