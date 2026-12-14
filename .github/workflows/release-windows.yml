@@ -37,17 +37,30 @@ jobs:
           ui_v=$(node -p "require('./ui/package.json').version")
           web_fe=$(node -p "require('./web/frontend/package.json').version")
           web_be=$(grep -m1 '^version = ' web/backend/pyproject.toml | cut -d'"' -f2)
+          # config.py sets app_version from app.version, which reads pyproject.toml.
+          # Reject a second literal so /health cannot drift off the tag again.
+          if grep -Eq 'app_version:[[:space:]]*str[[:space:]]*=[[:space:]]*"[0-9]+\.[0-9]+\.[0-9]+"' web/backend/app/config.py; then
+            echo "::error::web/backend/app/config.py hardcodes app_version. It must read pyproject.toml, which is checked against the tag."
+            exit 1
+          fi
+          if ! grep -q 'package_version()' web/backend/app/config.py; then
+            echo "::error::web/backend/app/config.py must set app_version from package_version()."
+            exit 1
+          fi
+          # Load version.py by path so app/__init__.py (which imports Settings) is not run.
+          web_cfg=$(python3 -c 'import importlib.util; spec = importlib.util.spec_from_file_location("qualsched_app_version", "web/backend/app/version.py"); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); print(mod.package_version(), end="")')
           echo "desktop/package.json          $pkg"
           echo "desktop tauri.conf.json       $conf"
           echo "desktop Cargo.toml            $cargo_v"
           echo "ui/package.json               $ui_v"
           echo "web/frontend/package.json     $web_fe"
           echo "web/backend/pyproject.toml    $web_be"
+          echo "web/backend app version       $web_cfg"
           if [ "$pkg" != "$conf" ] || [ "$pkg" != "$cargo_v" ]; then
             echo "::error::Version mismatch between the three desktop manifests."
             exit 1
           fi
-          if [ "$pkg" != "$ui_v" ] || [ "$pkg" != "$web_fe" ] || [ "$pkg" != "$web_be" ]; then
+          if [ "$pkg" != "$ui_v" ] || [ "$pkg" != "$web_fe" ] || [ "$pkg" != "$web_be" ] || [ "$pkg" != "$web_cfg" ]; then
             echo "::error::Version mismatch: ui/ and web/ must match desktop $pkg."
             exit 1
           fi

@@ -4,14 +4,15 @@ from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.version import package_version
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     # --- App ---
     app_name: str = "QualSched Web"
-    # Keep in sync with backend/pyproject.toml + frontend/package.json.
-    app_version: str = "0.2.9"
+    # Read from pyproject.toml (see app.version). APP_VERSION still overrides.
+    app_version: str = package_version()
     environment: str = "dev"  # dev | prod
 
     # Public URL path prefix the app would be served under on the host (e.g. "/qualsched"
