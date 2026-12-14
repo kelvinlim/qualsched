@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { untrack } from "svelte";
+
   import * as api from "@qualsched/api";
   import * as cache from "../lib/cache.svelte";
   import {
@@ -38,7 +40,13 @@
     notice = "";
     messagePreview = "";
     // Invalidate any in-flight message preview: it belongs to the old profile.
-    previewOp += 1;
+    // `+=` reads previewOp. Doing that in this effect subscribed it to its own
+    // write, so Svelte looped until effect_update_depth_exceeded and then
+    // ignored further selection updates. untrack keeps the bump without
+    // subscribing (same pattern as the contacts list reload).
+    untrack(() => {
+      previewOp += 1;
+    });
   });
 
   /**
